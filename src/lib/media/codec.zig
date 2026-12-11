@@ -53,7 +53,7 @@ pub const ParameterSets = union(Codec) {
     }
 
     pub fn dupe(self: *const ParameterSets, gpa: std.mem.Allocator) std.mem.Allocator.Error!ParameterSets {
-        switch (self.*) {
+        return switch (self.*) {
             .h264 => |*parameter_sets_h264| ParameterSets{ .h264 = .{
                 .sps = if (parameter_sets_h264.sps) |*sps| try sps.dupe(gpa) else null,
                 .pps = if (parameter_sets_h264.pps) |*pps| try pps.dupe(gpa) else null,
@@ -63,7 +63,7 @@ pub const ParameterSets = union(Codec) {
                 .sps = if (parameter_sets_h265.sps) |*sps| try sps.dupe(gpa) else null,
                 .pps = if (parameter_sets_h265.pps) |*pps| try pps.dupe(gpa) else null,
             } },
-        }
+        };
     }
 
     pub fn deinit(self: *const ParameterSets, gpa: std.mem.Allocator) void {
