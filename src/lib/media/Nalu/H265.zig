@@ -9,9 +9,9 @@ pub const H265 = @This();
 forbidden_zero_bit: u1,
 nal_unit: union(Type) {
     unspecified,
-    slice,
-    idr,
-    cra,
+    slice: struct { first: bool },
+    idr: struct { first: bool },
+    cra: struct { first: bool },
     sei,
     vps: VPS,
     sps: SPS,
@@ -266,9 +266,9 @@ pub fn parse(slice: []const u8) ParseError!H265 {
     return .{
         .forbidden_zero_bit = forbidden_zero_bit,
         .nal_unit = switch (nal_unit) {
-            0...9 => .slice,
-            19, 20 => .idr,
-            21 => .cra,
+            0...9 => .{ .slice = .{ .first = (reader.readBit() catch return ParseError.Malformed) == 1 } },
+            19, 20 => .{ .idr = .{ .first = (reader.readBit() catch return ParseError.Malformed) == 1 } },
+            21 => .{ .cra = .{ .first = (reader.readBit() catch return ParseError.Malformed) == 1 } },
             32 => .{ .vps = VPS.parse(&reader) catch return ParseError.Malformed },
             33 => .{ .sps = SPS.parse(&reader) catch return ParseError.Malformed },
             34 => .{ .pps = PPS.parse(&reader) catch return ParseError.Malformed },

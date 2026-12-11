@@ -153,7 +153,7 @@ test "rtp time state init" {
 test "rtp time first" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 123, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 123, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(0, demuxer.time);
     try std.testing.expectEqual(null, demuxer.last_delta);
@@ -163,7 +163,7 @@ test "rtp time first" {
 test "rtp time reset" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000, .time = 12345, .last_delta = 999 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 2, 43, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 2, 43, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(0, demuxer.time);
     try std.testing.expectEqual(null, demuxer.last_delta);
@@ -173,9 +173,9 @@ test "rtp time reset" {
 test "rtp time delta" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 5, 220, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 5, 220, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(500, demuxer.time);
     try std.testing.expectEqual(500, demuxer.last_delta);
@@ -185,9 +185,9 @@ test "rtp time delta" {
 test "rtp time delta wraparound 1" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xfd, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xfd, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(6, demuxer.time);
     try std.testing.expectEqual(6, demuxer.last_delta);
@@ -197,9 +197,9 @@ test "rtp time delta wraparound 1" {
 test "rtp time delta wraparound 2" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 99, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 99, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(100, demuxer.time);
     try std.testing.expectEqual(100, demuxer.last_delta);
@@ -209,9 +209,9 @@ test "rtp time delta wraparound 2" {
 test "rtp time delta wraparound 3" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xf6, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0xff, 0xff, 0xff, 0xf6, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(10, demuxer.time);
     try std.testing.expectEqual(10, demuxer.last_delta);
@@ -221,9 +221,9 @@ test "rtp time delta wraparound 3" {
 test "rtp time delta big" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 1_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 39, 15, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 39, 15, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(9_999, demuxer.time);
     try std.testing.expectEqual(9_999, demuxer.last_delta);
@@ -233,11 +233,11 @@ test "rtp time delta big" {
 test "rtp time delta too big" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 1_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 17, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 17, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 2, 0, 0, 39, 33, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 2, 0, 0, 39, 33, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(14, demuxer.time);
     try std.testing.expectEqual(7, demuxer.last_delta);
@@ -247,9 +247,9 @@ test "rtp time delta too big" {
 test "rtp time delta too big fallback" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 1_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 39, 17, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 39, 17, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(0, demuxer.time);
     try std.testing.expectEqual(0, demuxer.last_delta);
@@ -259,11 +259,11 @@ test "rtp time delta too big fallback" {
 test "rtp time delta backwards" {
     var buffer: [16]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } }, .clock_rate = 90_000 };
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 5, 220, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 5, 220, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 2, 0, 0, 5, 210, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 2, 0, 0, 5, 210, 0, 0, 0, 0, 0x65, 0x80 });
     _ = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expectEqual(500, demuxer.time);
     try std.testing.expectEqual(0, demuxer.last_delta);
@@ -286,10 +286,10 @@ test "h264 unexpected fragment enters desync and recovers" {
     var buffer: [32]u8 = undefined;
     var demuxer = Demuxer{ .depacketizer = .{ .h264 = .{ .defragmentation_buffer = &buffer } } };
 
-    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x65 });
+    try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x65, 0x80 });
     const first = try demuxer.demux(stdx.Diagnostics.discarding);
     try std.testing.expect(first != null);
-    try std.testing.expectEqualSlices(u8, &.{0x65}, first.?.data);
+    try std.testing.expectEqualSlices(u8, &.{ 0x65, 0x80 }, first.?.data);
     try std.testing.expectEqual(.sync, demuxer.fragmentation_state);
 
     try demuxer.feed(stdx.Diagnostics.discarding, &.{ 0x80, 96, 0, 1, 0, 0, 0, 10, 0, 0, 0, 0, 0x7c, 0x05, 0xAA });
