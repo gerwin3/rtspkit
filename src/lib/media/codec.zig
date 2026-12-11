@@ -66,7 +66,7 @@ pub const ParameterSets = union(Codec) {
         }
     }
 
-    pub fn deinit(self: *const ParameterSets, gpa: std.mem.Allocator) ParameterSets {
+    pub fn deinit(self: *const ParameterSets, gpa: std.mem.Allocator) void {
         switch (self) {
             .h264 => |*parameter_sets_h264| {
                 if (parameter_sets_h264.sps) |*sps| gpa.free(sps.slice);
