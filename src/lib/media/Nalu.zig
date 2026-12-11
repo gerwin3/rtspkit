@@ -100,6 +100,15 @@ pub fn parse_h265_pps(slice: []const u8) ParseError!Nalu {
     return if (nalu.header.h265.nal_unit == .pps) nalu else ParseError.Malformed;
 }
 
+/// Duplicate NALU with underlying data.
+pub fn dupe(self: *const Nalu, gpa: std.mem.Allocator) std.mem.Allocator.Error!Nalu {
+    var copy = self.*;
+    const off = self.data.ptr - self.slice.ptr;
+    copy.slice = try gpa.dupe(u8, self.slice);
+    copy.data.ptr = copy.slice.ptr + off; // Pointer magic
+    return copy;
+}
+
 test "parse_h264_annex_b high 1080p cropped SPS" {
     const sps = "\x00\x00\x00\x01\x67\x64\x00\x28\xac\xd9\x40\x78\x02\x27\xe5\xc0\x5a\x80\x80\x80\xa0\x00\x00\x03\x00\x20\x00\x00\x07\x81\xe3\x06\x32\xc0";
     try std.testing.expectEqualDeep(

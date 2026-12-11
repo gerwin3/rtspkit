@@ -52,6 +52,34 @@ pub const ParameterSets = union(Codec) {
         return .{ .h265 = .{ .vps = vps, .sps = sps, .pps = pps } };
     }
 
+    pub fn dupe(self: *const ParameterSets, gpa: std.mem.Allocator) std.mem.Allocator.Error!ParameterSets {
+        switch (self) {
+            .h264 => |*parameter_sets_h264| .{ .h264 = .{
+                .sps = if (parameter_sets_h264.sps) |*sps| sps.dupe(gpa) orelse null,
+                .pps = if (parameter_sets_h264.pps) |*pps| pps.dupe(gpa) orelse null,
+            } },
+            .h265 => |*parameter_sets_h265| .{ .h265 = .{
+                .vps = if (parameter_sets_h265.vps) |*vps| vps.dupe(gpa) orelse null,
+                .sps = if (parameter_sets_h265.sps) |*sps| sps.dupe(gpa) orelse null,
+                .pps = if (parameter_sets_h265.pps) |*pps| pps.dupe(gpa) orelse null,
+            } },
+        }
+    }
+
+    pub fn deinit(self: *const ParameterSets, gpa: std.mem.Allocator) std.mem.Allocator.Error!ParameterSets {
+        switch (self) {
+            .h264 => |*parameter_sets_h264| {
+                if (parameter_sets_h264.sps) |*sps| gpa.free(sps.slice);
+                if (parameter_sets_h264.pps) |*pps| gpa.free(pps.slice);
+            },
+            .h265 => |*parameter_sets_h265| {
+                if (parameter_sets_h265.vps) |*vps| gpa.free(vps.slice);
+                if (parameter_sets_h265.sps) |*sps| gpa.free(sps.slice);
+                if (parameter_sets_h265.pps) |*pps| gpa.free(pps.slice);
+            },
+        }
+    }
+
     const ParseParameterSetBase64Error = error{
         Overflow,
         InvalidParameterSetBase64,
