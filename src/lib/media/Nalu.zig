@@ -104,10 +104,10 @@ pub fn parse_h265_pps(slice: []const u8) ParseError!Nalu {
 pub fn dupe(
     self: *const Nalu,
     gpa: std.mem.Allocator,
-    opts: struct { ensure_annexb_prefixed: bool = false },
+    opts: struct { convert_annex_b: bool = false },
 ) std.mem.Allocator.Error!Nalu {
     var copy = self.*;
-    if (opts.ensure_annexb_prefixed and
+    if (opts.convert_annex_b and
         !std.mem.startsWith(u8, self.slice, &.{ 0x00, 0x00, 0x01 }) and
         !std.mem.startsWith(u8, self.slice, &.{ 0x00, 0x00, 0x00, 0x01 }))
     {
