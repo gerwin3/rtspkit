@@ -101,11 +101,26 @@ pub fn parse_h265_pps(slice: []const u8) ParseError!Nalu {
 }
 
 /// Duplicate NALU with underlying data.
-pub fn dupe(self: *const Nalu, gpa: std.mem.Allocator) std.mem.Allocator.Error!Nalu {
+pub fn dupe(
+    self: *const Nalu,
+    gpa: std.mem.Allocator,
+    opts: struct { ensure_annexb_prefixed: bool = false },
+) std.mem.Allocator.Error!Nalu {
     var copy = self.*;
-    const off = self.data.ptr - self.slice.ptr;
-    copy.slice = try gpa.dupe(u8, self.slice);
-    copy.data.ptr = copy.slice.ptr + off; // Pointer magic
+    if (opts.ensure_annexb_prefixed and
+        !std.mem.startsWith(u8, self.slice, &.{ 0x00, 0x00, 0x01 }) and
+        !std.mem.startsWith(u8, self.slice, &.{ 0x00, 0x00, 0x00, 0x01 }))
+    {
+        var slice = try gpa.alloc(u8, self.slice.len + 4);
+        @memcpy(slice[0..4], @as([]const u8, &.{ 0x00, 0x00, 0x00, 0x01 }));
+        @memcpy(slice[4..], self.slice);
+        copy.slice = slice;
+        copy.data = copy.slice[4..];
+    } else {
+        const off = self.data.ptr - self.slice.ptr;
+        copy.slice = try gpa.dupe(u8, self.slice);
+        copy.data.ptr = copy.slice.ptr + off; // Pointer magic
+    }
     return copy;
 }
 

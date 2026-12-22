@@ -52,16 +52,20 @@ pub const ParameterSets = union(Codec) {
         return .{ .h265 = .{ .vps = vps, .sps = sps, .pps = pps } };
     }
 
-    pub fn dupe(self: *const ParameterSets, gpa: std.mem.Allocator) std.mem.Allocator.Error!ParameterSets {
+    pub fn dupe(
+        self: *const ParameterSets,
+        gpa: std.mem.Allocator,
+        opts: struct { ensure_annexb_prefixed: bool = false },
+    ) std.mem.Allocator.Error!ParameterSets {
         return switch (self.*) {
             .h264 => |*parameter_sets_h264| ParameterSets{ .h264 = .{
-                .sps = if (parameter_sets_h264.sps) |*sps| try sps.dupe(gpa) else null,
-                .pps = if (parameter_sets_h264.pps) |*pps| try pps.dupe(gpa) else null,
+                .sps = if (parameter_sets_h264.sps) |*sps| try sps.dupe(gpa, .{ .ensure_annexb_prefixed = opts.ensure_annexb_prefixed }) else null,
+                .pps = if (parameter_sets_h264.pps) |*pps| try pps.dupe(gpa, .{ .ensure_annexb_prefixed = opts.ensure_annexb_prefixed }) else null,
             } },
             .h265 => |*parameter_sets_h265| ParameterSets{ .h265 = .{
-                .vps = if (parameter_sets_h265.vps) |*vps| try vps.dupe(gpa) else null,
-                .sps = if (parameter_sets_h265.sps) |*sps| try sps.dupe(gpa) else null,
-                .pps = if (parameter_sets_h265.pps) |*pps| try pps.dupe(gpa) else null,
+                .vps = if (parameter_sets_h265.vps) |*vps| try vps.dupe(gpa, .{ .ensure_annexb_prefixed = opts.ensure_annexb_prefixed }) else null,
+                .sps = if (parameter_sets_h265.sps) |*sps| try sps.dupe(gpa, .{ .ensure_annexb_prefixed = opts.ensure_annexb_prefixed }) else null,
+                .pps = if (parameter_sets_h265.pps) |*pps| try pps.dupe(gpa, .{ .ensure_annexb_prefixed = opts.ensure_annexb_prefixed }) else null,
             } },
         };
     }
