@@ -33,9 +33,9 @@ pub const Track = struct {
         },
     },
 
-    /// Track samples. Each sample contains the NALU and sample duration.
-    /// Track samples contains only actual VCL NALUs. Parameter sets are stored in `parameter_sets`.
-    samples: []const Nalu,
+    /// Track samples. Each sample contains one or more NALUs.
+    /// Track samples contains only actual VCL NALUs. Parameter sets are stored in `codec`.
+    samples: []const []const Nalu,
 
     /// Duration per sample.
     sample_duration: u32,
@@ -948,7 +948,7 @@ pub const StscBox = struct {
 };
 
 pub const StszBox = struct {
-    samples: []const Nalu,
+    samples: []const []const Nalu,
 
     pub fn size(self: *const StszBox) u32 {
         const size_fields = comptime box_size_fields(StszBox, .{});
@@ -975,14 +975,18 @@ pub const StszBox = struct {
     }
 
     inline fn write_data(self: *const StszBox, writer: Writer) std.Io.Writer.Error!void {
-        for (self.samples) |*sample| try writer.write_u32(@intCast(@sizeOf(u32) + sample.data.len));
+        for (self.samples) |sample| {
+            var sample_size: usize = 0;
+            for (sample) |*nalu| sample_size += @sizeOf(u32) + nalu.data.len;
+            try writer.write_u32(@intCast(sample_size));
+        }
     }
 };
 
 pub const StcoBox = struct {
     /// Offset to first sample.
     chunk_offset: u64,
-    samples: []const Nalu,
+    samples: []const []const Nalu,
 
     pub fn size(self: *const StcoBox) u32 {
         const size_fields = comptime box_size_fields(StcoBox, .{});
@@ -1009,19 +1013,26 @@ pub const StcoBox = struct {
 
     inline fn write_data(self: *const StcoBox, writer: Writer) std.Io.Writer.Error!void {
         var chunk_offset = self.chunk_offset;
-        for (self.samples) |*sample| {
+        for (self.samples) |sample| {
             try writer.write_u32(@intCast(chunk_offset));
-            chunk_offset += @intCast(@sizeOf(u32) + sample.data.len);
+
+            var sample_size: usize = 0;
+            for (sample) |*nalu| sample_size += @sizeOf(u32) + nalu.data.len;
+            chunk_offset += @intCast(sample_size);
         }
     }
 };
 
 pub const MdatBox = struct {
-    samples: []const Nalu,
+    samples: []const []const Nalu,
 
     pub fn size(self: *const MdatBox) u32 {
         var size_out: u32 = box_header_size;
-        for (self.samples) |*sample| size_out += @intCast(@sizeOf(u32) + sample.data.len);
+        for (self.samples) |sample| {
+            var sample_size: usize = 0;
+            for (sample) |*nalu| sample_size += @sizeOf(u32) + nalu.data.len;
+            size_out += @intCast(sample_size);
+        }
         std.debug.assert(size_out <= std.math.maxInt(u32));
         return size_out;
     }
@@ -1036,9 +1047,11 @@ pub const MdatBox = struct {
     }
 
     inline fn write_data(self: *const MdatBox, writer: Writer) std.Io.Writer.Error!void {
-        for (self.samples) |*sample| {
-            try writer.write_u32(@intCast(sample.data.len));
-            try writer.write(sample.data);
+        for (self.samples) |sample| {
+            for (sample) |*nalu| {
+                try writer.write_u32(@intCast(nalu.data.len));
+                try writer.write(nalu.data);
+            }
         }
     }
 };
@@ -1341,36 +1354,58 @@ test "MdhdBox writes version 1 timescale 50 duration 10" {
     );
 }
 
+test "sample boxes write multiple NALUs per sample" {
+    const samples: []const []const Nalu = &.{
+        &.{
+            .{ .header = undefined, .data = "\x65\xaa\xbb", .slice = "\x65\xaa\xbb" },
+            .{ .header = undefined, .data = "\x65\xcc", .slice = "\x65\xcc" },
+        },
+        &.{.{ .header = undefined, .data = "\x41\xdd", .slice = "\x41\xdd" }},
+    };
+    try expect_write(
+        "\x00\x00\x00\x1cstsz\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x0d\x00\x00\x00\x06",
+        &StszBox{ .samples = samples },
+    );
+    try expect_write(
+        "\x00\x00\x00\x18stco\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x01\x00\x00\x00\x01\x0d",
+        &StcoBox{ .chunk_offset = 0x100, .samples = samples },
+    );
+    try expect_write(
+        "\x00\x00\x00\x1bmdat\x00\x00\x00\x03\x65\xaa\xbb\x00\x00\x00\x02\x65\xcc\x00\x00\x00\x02\x41\xdd",
+        &MdatBox{ .samples = samples },
+    );
+}
+
 test "StszBox writes 5 h264 sample sizes" {
     try expect_write(
         "\x00\x00\x00\x28\x73\x74\x73\x7a\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x05\x00\x00\x00\x08\x00\x00\x00\x11\x00\x00\x00\x0e\x00\x00\x00\x0e\x00\x00\x00\x0e",
         &StszBox{
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 3, .nal_unit = .{ .idr = .{ .first = true } } } },
                     .data = "\x65\xaa\xbb\xcc",
                     .slice = "\x65\xaa\xbb\xcc",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
                     .slice = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
                     .slice = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
                     .slice = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
                     .slice = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
-                },
+                }},
             },
         },
     );
@@ -1382,31 +1417,31 @@ test "StcoBox writes 5 h264 chunk offsets" {
         &StcoBox{
             .chunk_offset = 0x2dd,
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 3, .nal_unit = .{ .idr = .{ .first = true } } } },
                     .data = "\x65\xaa\xbb\xcc",
                     .slice = "\x65\xaa\xbb\xcc",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
                     .slice = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
                     .slice = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
                     .slice = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
                     .slice = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
-                },
+                }},
             },
         },
     );
@@ -1417,31 +1452,31 @@ test "MdatBox writes 5 h264 samples" {
         "\x00\x00\x00\x4b\x6d\x64\x61\x74\x00\x00\x00\x04\x65\xaa\xbb\xcc\x00\x00\x00\x0d\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0\x00\x00\x00\x0a\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81\x00\x00\x00\x0a\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80\x00\x00\x00\x0a\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
         &MdatBox{
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 3, .nal_unit = .{ .idr = .{ .first = true } } } },
                     .data = "\x65\xaa\xbb\xcc",
                     .slice = "\x65\xaa\xbb\xcc",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
                     .slice = "\x41\x9a\x24\x6c\x43\xbf\xfe\xa9\x96\x00\x00\x6f\xc0",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
                     .slice = "\x41\x9e\x42\x78\x85\xff\x00\x00\x83\x81",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
                     .slice = "\x01\x9e\x61\x74\x42\xbf\x00\x00\xb6\x80",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
                     .slice = "\x01\x9e\x63\x6a\x42\xbf\x00\x00\xb6\x81",
-                },
+                }},
             },
         },
     );
@@ -1486,31 +1521,31 @@ test "write_mp4 writes 320x240 h264 high profile 25 fps subset" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 3, .nal_unit = .{ .idr = .{ .first = true } } } },
                     .data = "\x65\xAA\xBB\xCC",
                     .slice = "\x65\xAA\xBB\xCC",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9A\x24\x6C\x43\xBF\xFE\xA9\x96\x00\x00\x6F\xC0",
                     .slice = "\x41\x9A\x24\x6C\x43\xBF\xFE\xA9\x96\x00\x00\x6F\xC0",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 2, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x41\x9E\x42\x78\x85\xFF\x00\x00\x83\x81",
                     .slice = "\x41\x9E\x42\x78\x85\xFF\x00\x00\x83\x81",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9E\x61\x74\x42\xBF\x00\x00\xB6\x80",
                     .slice = "\x01\x9E\x61\x74\x42\xBF\x00\x00\xB6\x80",
-                },
-                Nalu{
+                }},
+                &.{Nalu{
                     .header = .{ .h264 = .{ .forbidden_zero_bit = 0, .nal_ref_idc = 0, .nal_unit = .{ .slice = .{ .first = true } } } },
                     .data = "\x01\x9E\x63\x6A\x42\xBF\x00\x00\xB6\x81",
                     .slice = "\x01\x9E\x63\x6A\x42\xBF\x00\x00\xB6\x81",
-                },
+                }},
             },
             .sample_duration = 512,
         },
@@ -1569,11 +1604,11 @@ test "write_mp4 writes 1280x720 hevc main 8-bit 4:2:0 30000/1001 subset" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{ .forbidden_zero_bit = 0, .nal_unit = .{ .idr = .{ .first = true } }, .nuh_layer_id = 0, .nuh_temporal_id_plus1 = 1 } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 1001,
         },
@@ -1637,7 +1672,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:2:0 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{
                         .forbidden_zero_bit = 0,
                         .nal_unit = .{ .idr = .{ .first = true } },
@@ -1646,7 +1681,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:2:0 single-sample" {
                     } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -1710,7 +1745,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:2:2 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{
                         .forbidden_zero_bit = 0,
                         .nal_unit = .{ .idr = .{ .first = true } },
@@ -1719,7 +1754,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:2:2 single-sample" {
                     } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -1783,7 +1818,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:4:4 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{
                         .forbidden_zero_bit = 0,
                         .nal_unit = .{ .idr = .{ .first = true } },
@@ -1792,7 +1827,7 @@ test "write_mp4 writes 1280x720 hevc rext 10-bit 4:4:4 single-sample" {
                     } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -1861,11 +1896,11 @@ test "write_mp4 writes 1280x720 hevc rext 12-bit 4:2:0 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{ .forbidden_zero_bit = 0, .nal_unit = .{ .idr = .{ .first = true } }, .nuh_layer_id = 0, .nuh_temporal_id_plus1 = 1 } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -1934,11 +1969,11 @@ test "write_mp4 writes 1280x720 hevc rext 12-bit 4:2:2 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{ .forbidden_zero_bit = 0, .nal_unit = .{ .idr = .{ .first = true } }, .nuh_layer_id = 0, .nuh_temporal_id_plus1 = 1 } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -2007,11 +2042,11 @@ test "write_mp4 writes 1280x720 hevc rext 12-bit 4:4:4 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{ .forbidden_zero_bit = 0, .nal_unit = .{ .idr = .{ .first = true } }, .nuh_layer_id = 0, .nuh_temporal_id_plus1 = 1 } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
@@ -2080,11 +2115,11 @@ test "write_mp4 writes 1280x720 hevc rext 8-bit 4:4:4 single-sample" {
                 },
             } },
             .samples = &.{
-                Nalu{
+                &.{Nalu{
                     .header = .{ .h265 = .{ .forbidden_zero_bit = 0, .nal_unit = .{ .idr = .{ .first = true } }, .nuh_layer_id = 0, .nuh_temporal_id_plus1 = 1 } },
                     .data = "\x28\x01\xAA\xBB",
                     .slice = "\x28\x01\xAA\xBB",
-                },
+                }},
             },
             .sample_duration = 16384,
         },
